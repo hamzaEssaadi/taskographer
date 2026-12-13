@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Exec(php artisan)",
+      "Exec(sleep)",
+      "Exec(npm run)",
+      "Exec(php)",
+      "Exec(curl)",
+      "Exec(vendor/bin/pint app)"
+    ]
+  }
+}
