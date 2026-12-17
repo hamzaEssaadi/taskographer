@@ -28,6 +28,25 @@ test('employees page can be viewed by admin', function () {
         ->has('types'));
 });
 
+test('employee create page can be viewed by admin', function () {
+    actingAsAdmin($this)->get(route('employees.create'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Employees/Create')
+            ->has('types'));
+});
+
+test('employee edit page can be viewed by admin', function () {
+    $employee = Employee::factory()->create();
+
+    actingAsAdmin($this)->get(route('employees.edit', $employee))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Employees/Edit')
+            ->where('employee.id', $employee->id)
+            ->has('types'));
+});
+
 test('guests are redirected from employees page', function () {
     $this->get(route('employees.index'))->assertRedirect(route('home'));
 });
@@ -36,6 +55,7 @@ test('non-admin employees cannot manage employees', function (EmployeeType $type
     $employee = Employee::factory()->create(['type' => $type]);
 
     withEmployeeJwt($this, $employee)->get(route('employees.index'))->assertForbidden();
+    withEmployeeJwt($this, $employee)->get(route('employees.create'))->assertForbidden();
     withEmployeeJwt($this, $employee)->post(route('employees.store'), [])->assertForbidden();
 })->with([EmployeeType::Supervisor, EmployeeType::FieldWorker]);
 

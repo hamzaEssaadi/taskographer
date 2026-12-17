@@ -26,6 +26,27 @@ class EmployeeController extends Controller
     }
 
     /**
+     * Show the form for creating a new employee.
+     */
+    public function create(): Response
+    {
+        return Inertia::render('Employees/Create', [
+            'types' => EmployeeType::options(),
+        ]);
+    }
+
+    /**
+     * Show the form for editing the specified employee.
+     */
+    public function edit(Employee $employee): Response
+    {
+        return Inertia::render('Employees/Edit', [
+            'employee' => $employee->load('user:id,email'),
+            'types' => EmployeeType::options(),
+        ]);
+    }
+
+    /**
      * Store a newly created employee in storage.
      */
     public function store(Request $request): RedirectResponse
@@ -55,7 +76,7 @@ class EmployeeController extends Controller
             ]);
         });
 
-        return back()->with('success', 'Employee added.');
+        return redirect()->route('employees.index')->with('success', 'Employee added.');
     }
 
     /**
@@ -97,7 +118,7 @@ class EmployeeController extends Controller
             $employee->user->update($userData);
         });
 
-        return back()->with('success', 'Employee updated.');
+        return redirect()->route('employees.index')->with('success', 'Employee updated.');
     }
 
     /**

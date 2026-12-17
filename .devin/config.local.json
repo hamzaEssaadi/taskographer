@@ -6,7 +6,17 @@
       "Exec(npm run)",
       "Exec(php)",
       "Exec(curl)",
-      "Exec(vendor/bin/pint app)"
+      "Exec(vendor/bin/pint app)",
+      "Exec(\"C:/wamp64/bin/php/php8.5.12/php.exe\")",
+      "Exec(grep)",
+      "Exec(python)",
+      "Exec(sed)",
+      "Exec(node)",
+      "Exec(vendor/bin/pest)",
+      "Exec(vendor/bin/pint)",
+      "Exec(npx)",
+      "Exec(awk)",
+      "Exec(ls)"
     ]
   }
 }

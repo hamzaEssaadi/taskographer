@@ -39,8 +39,8 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
-                'employee' => $request->user()?->employee,
+                'user' => fn () => $request->user(),
+                'employee' => fn () => $request->user()?->employee,
             ],
             'flash' => [
                 'success' => $request->session()->get('success'),
