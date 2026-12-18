@@ -93,6 +93,9 @@ class TaskController extends Controller
                     ? $validated['recurrence_day_of_month']
                     : null,
                 'recurrence_ends_on' => $validated['recurrence_ends_on'] ?? null,
+                'location_lat' => $validated['location_lat'] ?? null,
+                'location_lng' => $validated['location_lng'] ?? null,
+                'location_radius' => $validated['location_radius'] ?? null,
             ]);
 
             $task->assignees()->sync($validated['employee_ids']);
@@ -127,6 +130,9 @@ class TaskController extends Controller
                     ? $validated['recurrence_day_of_month']
                     : null,
                 'recurrence_ends_on' => $validated['recurrence_ends_on'] ?? null,
+                'location_lat' => $validated['location_lat'] ?? null,
+                'location_lng' => $validated['location_lng'] ?? null,
+                'location_radius' => $validated['location_radius'] ?? null,
             ]);
 
             $task->assignees()->sync($validated['employee_ids']);
@@ -174,6 +180,9 @@ class TaskController extends Controller
                 Rule::requiredIf(fn () => $request->input('recurrence') === TaskRecurrence::EveryXDays->value),
             ],
             'recurrence_ends_on' => ['nullable', 'date'],
+            'location_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'location_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'location_radius' => ['nullable', 'integer', 'min:50', 'max:50000'],
             'recurrence_weekday' => [
                 'nullable',
                 'integer',

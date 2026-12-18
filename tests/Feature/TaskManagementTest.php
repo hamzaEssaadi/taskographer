@@ -147,6 +147,58 @@ test('task fields are required', function () {
     $response->assertSessionHasErrors(['title', 'due_date', 'priority', 'employee_ids']);
 });
 
+test('a task location area is saved and validated', function () {
+    $admin = User::factory()->admin()->create();
+    [, $employee] = fieldWorker();
+
+    $payload = [
+        'title' => 'Site inspection',
+        'due_date' => '2026-12-31',
+        'priority' => 'normal',
+        'employee_ids' => [$employee->id],
+        'location_lat' => 48.8566137,
+        'location_lng' => 2.3522219,
+        'location_radius' => 1500,
+    ];
+
+    withJwtAuth($this, $admin)->post(route('tasks.store'), $payload)->assertRedirect();
+
+    $task = Task::where('title', 'Site inspection')->sole();
+
+    expect((float) $task->location_lat)->toBe(48.8566137)
+        ->and((float) $task->location_lng)->toBe(2.3522219)
+        ->and($task->location_radius)->toBe(1500);
+
+    withJwtAuth($this, $admin)->put(route('tasks.update', $task), [
+        ...$payload,
+        'location_lat' => null,
+        'location_lng' => null,
+        'location_radius' => null,
+    ])->assertRedirect();
+
+    $task->refresh();
+
+    expect($task->location_lat)->toBeNull()
+        ->and($task->location_lng)->toBeNull()
+        ->and($task->location_radius)->toBeNull();
+});
+
+test('location fields reject out of range values', function () {
+    $admin = User::factory()->admin()->create();
+
+    $response = withJwtAuth($this, $admin)->post(route('tasks.store'), [
+        'title' => 'Bad location',
+        'due_date' => '2026-12-31',
+        'priority' => 'normal',
+        'employee_ids' => [1],
+        'location_lat' => 95,
+        'location_lng' => 200,
+        'location_radius' => 10,
+    ]);
+
+    $response->assertSessionHasErrors(['location_lat', 'location_lng', 'location_radius']);
+});
+
 test('dashboard shows only tasks assigned to the employee', function () {
     [$user, $employee] = fieldWorker();
     [, $otherEmployee] = fieldWorker();

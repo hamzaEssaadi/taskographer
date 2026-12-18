@@ -40,7 +40,7 @@ const navItems = computed(() => {
 
 function linkClass(key: NavKey): string {
     const base =
-        'border-b-2 px-3 py-2 text-sm font-medium transition';
+        'border-b-2 px-2 py-2 text-sm font-medium transition sm:px-3';
 
     return props.active === key
         ? `${base} border-indigo-600 text-indigo-600`
@@ -51,16 +51,16 @@ function linkClass(key: NavKey): string {
 <template>
     <header class="border-b border-slate-200 bg-white">
         <div
-            class="mx-auto flex h-16 max-w-5xl items-center justify-between px-6"
+            class="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6"
         >
-            <div class="flex items-center gap-6">
+            <div class="flex items-center gap-3 sm:gap-6">
                 <div class="flex items-center gap-2.5">
                     <div
-                        class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white"
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white"
                     >
                         <FontAwesomeIcon icon="list-check" class="h-4 w-4" />
                     </div>
-                    <span class="font-semibold text-slate-900"
+                    <span class="hidden font-semibold text-slate-900 sm:inline"
                         >Taskographer</span
                     >
                     <Link

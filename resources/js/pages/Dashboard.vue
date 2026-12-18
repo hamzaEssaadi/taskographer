@@ -29,6 +29,7 @@ interface MyTask {
     description: string | null;
     due_date: string | null;
     priority: 'normal' | 'high' | 'urgent';
+    status: 'pending' | 'validated' | 'blocked';
     reports: TaskReport[];
     created_at: string;
     updated_at: string;
@@ -95,6 +96,12 @@ const priorityClasses: Record<MyTask['priority'], string> = {
     high: 'bg-amber-100 text-amber-700',
     urgent: 'bg-red-100 text-red-700',
 };
+
+const statusClasses: Record<MyTask['status'], string> = {
+    pending: 'bg-slate-100 text-slate-600',
+    validated: 'bg-emerald-100 text-emerald-700',
+    blocked: 'bg-red-100 text-red-700',
+};
 </script>
 
 <template>
@@ -128,6 +135,12 @@ const priorityClasses: Record<MyTask['priority'], string> = {
                                     :class="priorityClasses[task.priority]"
                                 >
                                     {{ task.priority }}
+                                </span>
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+                                    :class="statusClasses[task.status]"
+                                >
+                                    {{ task.status }}
                                 </span>
                                 <span
                                     v-if="task.reports.length > 0"

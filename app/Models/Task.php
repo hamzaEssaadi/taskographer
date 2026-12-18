@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskRecurrence;
+use App\Enums\TaskStatus;
 use Carbon\CarbonInterface;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,11 +23,15 @@ use Illuminate\Support\Facades\DB;
  * @property string|null $description
  * @property Carbon|null $due_date
  * @property TaskPriority $priority
+ * @property TaskStatus $status
  * @property TaskRecurrence $recurrence
  * @property int|null $recurrence_interval
  * @property int|null $recurrence_weekday
  * @property int|null $recurrence_day_of_month
  * @property Carbon|null $recurrence_ends_on
+ * @property float|null $location_lat
+ * @property float|null $location_lng
+ * @property int|null $location_radius
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -57,11 +62,15 @@ class Task extends Model
         'description',
         'due_date',
         'priority',
+        'status',
         'recurrence',
         'recurrence_interval',
         'recurrence_weekday',
         'recurrence_day_of_month',
         'recurrence_ends_on',
+        'location_lat',
+        'location_lng',
+        'location_radius',
     ];
 
     /**
@@ -74,10 +83,14 @@ class Task extends Model
         return [
             'due_date' => 'date',
             'priority' => TaskPriority::class,
+            'status' => TaskStatus::class,
             'recurrence' => TaskRecurrence::class,
             'recurrence_weekday' => 'integer',
             'recurrence_day_of_month' => 'integer',
             'recurrence_ends_on' => 'date',
+            'location_lat' => 'float',
+            'location_lng' => 'float',
+            'location_radius' => 'integer',
         ];
     }
 
@@ -168,6 +181,9 @@ class Task extends Model
                     'due_date' => $next->toDateString(),
                     'priority' => $this->priority,
                     'recurrence' => TaskRecurrence::None,
+                    'location_lat' => $this->location_lat,
+                    'location_lng' => $this->location_lng,
+                    'location_radius' => $this->location_radius,
                 ]);
                 $instance->save();
                 $instance->assignees()->sync($employeeIds);
