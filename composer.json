@@ -14,7 +14,8 @@
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
-        "php-open-source-saver/jwt-auth": "^2.10"
+        "php-open-source-saver/jwt-auth": "^2.10",
+        "spatie/laravel-medialibrary": "*"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24",

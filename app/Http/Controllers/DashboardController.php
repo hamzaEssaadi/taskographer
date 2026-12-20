@@ -21,7 +21,9 @@ class DashboardController extends Controller
         $tasks = $employee
             ? Task::query()
                 ->whereHas('assignees', fn ($query) => $query->where('employees.id', $employee->id))
-                ->with(['reports' => fn ($query) => $query->where('employee_id', $employee->id)])
+                ->with(['reports' => fn ($query) => $query
+                    ->where('employee_id', $employee->id)
+                    ->with('media')])
                 ->latest()
                 ->get()
             : collect();

@@ -19,29 +19,22 @@ class AuthenticateApi
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (Auth::check()) {
-            return $next($request);
-        }
+        $token = $request->bearerToken();
 
-        $user = $this->userFromToken($request);
+        if ($token) {
+            $user = User::fromToken($token);
 
-        if (! $user) {
+            if (! $user) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+        } elseif (Auth::check()) {
+            $user = Auth::user();
+        } else {
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
         Auth::setUser($user);
 
         return $next($request);
-    }
-
-    private function userFromToken(Request $request): ?User
-    {
-        $token = $request->bearerToken();
-
-        if (! $token) {
-            return null;
-        }
-
-        return User::fromToken($token);
     }
 }

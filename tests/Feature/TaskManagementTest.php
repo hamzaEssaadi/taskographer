@@ -242,8 +242,39 @@ test('an assigned employee can submit a report with photos', function () {
     $report = TaskReport::where('task_id', $task->id)->where('employee_id', $employee->id)->sole();
 
     expect($report->description)->toBe('Replaced the faulty breaker.')
-        ->and($report->photos)->toHaveCount(2)
-        ->and($report->photo_urls)->toHaveCount(2);
+        ->and($report->getMedia('photos'))->toHaveCount(2)
+        ->and($report->photo_urls)->toHaveCount(2)
+        ->and($report->photo_thumbnails)->toHaveCount(2);
+});
+
+test('an assigned employee can submit and remove report audio recordings', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = fieldWorker();
+    $task = Task::factory()->create();
+    $task->assignees()->attach($employee->id);
+
+    withJwtAuth($this, $user)->post(route('tasks.report.store', $task), [
+        'description' => 'Voice notes',
+        'audios' => [
+            UploadedFile::fake()->create('one.m4a', 100, 'audio/mp4'),
+            UploadedFile::fake()->create('two.m4a', 100, 'audio/mp4'),
+        ],
+    ])->assertRedirect();
+
+    $report = TaskReport::where('task_id', $task->id)->where('employee_id', $employee->id)->sole();
+
+    expect($report->getMedia('audios'))->toHaveCount(2)
+        ->and($report->audio_urls)->toHaveCount(2)
+        ->and($report->audio_ids)->toHaveCount(2);
+
+    $mediaId = $report->getMedia('audios')->first()->id;
+
+    withJwtAuth($this, $user)
+        ->delete(route('tasks.report.audio.destroy', ['task' => $task, 'media' => $mediaId]))
+        ->assertRedirect();
+
+    expect($report->fresh()->getMedia('audios'))->toHaveCount(1);
 });
 
 test('a non-assigned employee cannot submit a report', function () {

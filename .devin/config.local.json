@@ -16,7 +16,10 @@
       "Exec(vendor/bin/pint)",
       "Exec(npx)",
       "Exec(awk)",
-      "Exec(ls)"
+      "Exec(ls)",
+      "Exec(tail)",
+      "Exec(git status)",
+      "Exec(find)"
     ]
   }
 }

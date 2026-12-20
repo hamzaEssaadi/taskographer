@@ -17,6 +17,8 @@ Route::middleware('authenticated')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::post('/tasks/{task}/report', [TaskReportController::class, 'store'])->name('tasks.report.store');
+    Route::delete('/tasks/{task}/report/photos/{media}', [TaskReportController::class, 'destroyPhoto'])->name('tasks.report.photo.destroy');
+    Route::delete('/tasks/{task}/report/audios/{media}', [TaskReportController::class, 'destroyAudio'])->name('tasks.report.audio.destroy');
 
     Route::middleware('task-manager')->group(function () {
         Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');

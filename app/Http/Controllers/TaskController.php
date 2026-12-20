@@ -23,7 +23,11 @@ class TaskController extends Controller
     {
         return Inertia::render('Tasks/Index', [
             'tasks' => Task::query()
-                ->with('assignees:id,full_name,job_title,type')
+                ->with([
+                    'assignees' => fn ($query) => $query
+                        ->select('id', 'full_name', 'job_title', 'type')
+                        ->withPivot('status'),
+                ])
                 ->withCount('reports')
                 ->latest()
                 ->get(),
@@ -99,6 +103,7 @@ class TaskController extends Controller
             ]);
 
             $task->assignees()->sync($validated['employee_ids']);
+            $task->syncStatus();
             $task->generateUpcomingInstances();
         });
 
@@ -136,6 +141,7 @@ class TaskController extends Controller
             ]);
 
             $task->assignees()->sync($validated['employee_ids']);
+            $task->syncStatus();
         });
 
         return redirect()->route('tasks.index')->with('success', 'Task updated.');
@@ -182,7 +188,7 @@ class TaskController extends Controller
             'recurrence_ends_on' => ['nullable', 'date'],
             'location_lat' => ['nullable', 'numeric', 'between:-90,90'],
             'location_lng' => ['nullable', 'numeric', 'between:-180,180'],
-            'location_radius' => ['nullable', 'integer', 'min:50', 'max:50000'],
+            'location_radius' => ['nullable', 'integer', 'min:10', 'max:50000'],
             'recurrence_weekday' => [
                 'nullable',
                 'integer',

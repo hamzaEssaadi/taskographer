@@ -3,9 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Task;
+use App\Models\TaskReport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class TaskReportController extends Controller
 {
@@ -24,31 +25,75 @@ class TaskReportController extends Controller
         $validated = $request->validate([
             'description' => ['required', 'string'],
             'photos' => ['nullable', 'array'],
-            'photos.*' => ['image', 'max:5120'],
+            'photos.*' => ['image', 'max:10240'],
+            'audios' => ['nullable', 'array'],
+            'audios.*' => [
+                'file',
+                'max:20480',
+                'mimetypes:audio/webm,video/webm,audio/ogg,application/ogg,audio/mpeg,audio/mp3,audio/mp4,video/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/aacp,audio/x-hx-aac-adts,audio/wav,audio/x-wav,audio/wave,audio/flac,audio/x-flac,video/3gpp,video/3gpp2,video/x-m4v,application/octet-stream',
+            ],
         ]);
 
-        $photos = collect($request->file('photos', []))
-            ->map(fn ($file) => $file->store('reports', 'public'))
-            ->all();
+        $report = $task->reports()->where('employee_id', $employee->id)->first()
+            ?? $task->reports()->make(['employee_id' => $employee->id]);
 
-        $report = $task->reports()->where('employee_id', $employee->id)->first();
+        $report->description = $validated['description'];
+        $report->save();
 
-        $data = ['description' => $validated['description']];
+        $files = $request->file('photos', []);
 
-        if ($photos !== []) {
-            if ($report?->photos) {
-                Storage::disk('public')->delete($report->photos);
-            }
-
-            $data['photos'] = $photos;
+        foreach ($files as $file) {
+            $report->addMedia($file)->toMediaCollection('photos');
         }
 
-        if ($report) {
-            $report->update($data);
-        } else {
-            $task->reports()->create($data + ['employee_id' => $employee->id]);
+        $audioFiles = $request->file('audios', []);
+
+        foreach ($audioFiles as $file) {
+            $report->addMedia($file)->toMediaCollection('audios');
         }
 
         return back()->with('success', 'Report submitted.');
+    }
+
+    /**
+     * Remove a single photo from the authenticated employee's report.
+     */
+    public function destroyPhoto(Request $request, Task $task, Media $media): RedirectResponse
+    {
+        return $this->destroyMedia($request, $task, $media, 'photos', 'Photo removed.');
+    }
+
+    /**
+     * Remove a single audio recording from the authenticated employee's report.
+     */
+    public function destroyAudio(Request $request, Task $task, Media $media): RedirectResponse
+    {
+        return $this->destroyMedia($request, $task, $media, 'audios', 'Audio removed.');
+    }
+
+    /**
+     * Remove a media item that belongs to the authenticated employee's report.
+     */
+    private function destroyMedia(
+        Request $request,
+        Task $task,
+        Media $media,
+        string $collection,
+        string $message,
+    ): RedirectResponse {
+        $employee = $request->user()->employee;
+
+        $report = $task->reports()->where('employee_id', $employee?->id)->first();
+
+        abort_unless(
+            $report && $media->model_type === TaskReport::class
+                && $media->model_id === $report->id
+                && $media->collection_name === $collection,
+            404,
+        );
+
+        $media->delete();
+
+        return back()->with('success', $message);
     }
 }

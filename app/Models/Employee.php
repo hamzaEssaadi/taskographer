@@ -53,7 +53,7 @@ class Employee extends Model
      */
     public function tasks(): BelongsToMany
     {
-        return $this->belongsToMany(Task::class, 'task_employee');
+        return $this->belongsToMany(Task::class, 'task_employee')->withPivot('status');
     }
 
     /**

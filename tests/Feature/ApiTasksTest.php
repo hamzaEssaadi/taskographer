@@ -94,6 +94,134 @@ test('employee can submit a report with photos', function () {
         ->assertJsonPath('task.reports.0.photo_urls', fn ($urls) => count($urls) === 1);
 });
 
+test('employee can remove a photo from their report', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach($employee->id);
+
+    $this->withToken(apiToken($user))
+        ->post("/api/tasks/{$task->id}/report", [
+            'description' => 'With photos',
+            'photos' => [UploadedFile::fake()->image('one.jpg'), UploadedFile::fake()->image('two.jpg')],
+        ])
+        ->assertOk();
+
+    $report = $task->reports()->where('employee_id', $employee->id)->sole();
+    $mediaId = $report->getMedia('photos')->first()->id;
+
+    $this->withToken(apiToken($user))
+        ->deleteJson("/api/tasks/{$task->id}/report/photos/{$mediaId}")
+        ->assertOk()
+        ->assertJsonPath('task.reports.0.photo_urls', fn ($urls) => count($urls) === 1);
+
+    expect($report->fresh()->getMedia('photos'))->toHaveCount(1);
+});
+
+test('employee cannot remove a photo from another employee report', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = apiEmployeeUser();
+    [$otherUser, $otherEmployee] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach([$employee->id, $otherEmployee->id]);
+
+    $this->withToken(apiToken($otherUser))
+        ->post("/api/tasks/{$task->id}/report", [
+            'description' => 'Their report',
+            'photos' => [UploadedFile::fake()->image('theirs.jpg')],
+        ])
+        ->assertOk();
+
+    $otherReport = $task->reports()->where('employee_id', $otherEmployee->id)->sole();
+    $mediaId = $otherReport->getMedia('photos')->first()->id;
+
+    $this->withToken(apiToken($user))
+        ->deleteJson("/api/tasks/{$task->id}/report/photos/{$mediaId}")
+        ->assertNotFound();
+});
+
+test('employee can submit a report with audio recordings', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach($employee->id);
+
+    $this->withToken(apiToken($user))
+        ->post("/api/tasks/{$task->id}/report", [
+            'description' => 'Voice note',
+            'audios' => [UploadedFile::fake()->create('note.m4a', 100, 'audio/mp4')],
+        ])
+        ->assertOk()
+        ->assertJsonPath('task.reports.0.audio_urls', fn ($urls) => count($urls) === 1);
+});
+
+test('employee can remove an audio recording from their report', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach($employee->id);
+
+    $this->withToken(apiToken($user))
+        ->post("/api/tasks/{$task->id}/report", [
+            'description' => 'Voice notes',
+            'audios' => [
+                UploadedFile::fake()->create('one.m4a', 100, 'audio/mp4'),
+                UploadedFile::fake()->create('two.m4a', 100, 'audio/mp4'),
+            ],
+        ])
+        ->assertOk();
+
+    $report = $task->reports()->where('employee_id', $employee->id)->sole();
+    $mediaId = $report->getMedia('audios')->first()->id;
+
+    $this->withToken(apiToken($user))
+        ->deleteJson("/api/tasks/{$task->id}/report/audios/{$mediaId}")
+        ->assertOk()
+        ->assertJsonPath('task.reports.0.audio_urls', fn ($urls) => count($urls) === 1);
+
+    expect($report->fresh()->getMedia('audios'))->toHaveCount(1);
+});
+
+test('media can only be removed through the endpoint for its collection', function () {
+    Storage::fake('public');
+
+    [$user, $employee] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach($employee->id);
+
+    $this->withToken(apiToken($user))
+        ->post("/api/tasks/{$task->id}/report", [
+            'description' => 'Mixed media',
+            'photos' => [UploadedFile::fake()->image('site.jpg')],
+            'audios' => [UploadedFile::fake()->create('note.m4a', 100, 'audio/mp4')],
+        ])
+        ->assertOk();
+
+    $report = $task->reports()->where('employee_id', $employee->id)->sole();
+    $photoId = $report->getMedia('photos')->first()->id;
+    $audioId = $report->getMedia('audios')->first()->id;
+
+    $this->withToken(apiToken($user))
+        ->deleteJson("/api/tasks/{$task->id}/report/photos/{$audioId}")
+        ->assertNotFound();
+
+    $this->withToken(apiToken($user))
+        ->deleteJson("/api/tasks/{$task->id}/report/audios/{$photoId}")
+        ->assertNotFound();
+
+    expect($report->fresh()->getMedia('photos'))->toHaveCount(1)
+        ->and($report->fresh()->getMedia('audios'))->toHaveCount(1);
+});
+
 test('employee cannot report on a task that is not assigned to them', function () {
     [$user] = apiEmployeeUser();
 
@@ -159,4 +287,40 @@ test('invalid status value is rejected', function () {
         ->patchJson("/api/tasks/{$task->id}/status", ['status' => 'done'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('status');
+});
+
+test('task stays pending until every assignee validates', function () {
+    [$userA, $employeeA] = apiEmployeeUser();
+    [$userB, $employeeB] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach([$employeeA->id, $employeeB->id]);
+
+    $this->withToken(apiToken($userA))
+        ->patchJson("/api/tasks/{$task->id}/status", ['status' => 'validated'])
+        ->assertOk()
+        ->assertJsonPath('task.employee_status', 'validated')
+        ->assertJsonPath('task.status', 'pending');
+
+    $this->withToken(apiToken($userB))
+        ->patchJson("/api/tasks/{$task->id}/status", ['status' => 'validated'])
+        ->assertOk()
+        ->assertJsonPath('task.status', 'validated');
+});
+
+test('task becomes blocked when any assignee marks it blocked', function () {
+    [$userA, $employeeA] = apiEmployeeUser();
+    [$userB, $employeeB] = apiEmployeeUser();
+
+    $task = Task::factory()->create();
+    $task->assignees()->attach([$employeeA->id, $employeeB->id]);
+
+    $this->withToken(apiToken($userA))
+        ->patchJson("/api/tasks/{$task->id}/status", ['status' => 'validated'])
+        ->assertOk();
+
+    $this->withToken(apiToken($userB))
+        ->patchJson("/api/tasks/{$task->id}/status", ['status' => 'blocked'])
+        ->assertOk()
+        ->assertJsonPath('task.status', 'blocked');
 });

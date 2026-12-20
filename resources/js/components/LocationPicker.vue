@@ -1,5 +1,11 @@
 <script setup lang="ts">
+import 'maplibre-gl/dist/maplibre-gl.css';
+import * as maplibregl from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import type { Feature } from 'geojson';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+
+maplibregl.config.WORKER_URL = workerUrl;
 
 const lat = defineModel<number | null>('lat', { default: null });
 const lng = defineModel<number | null>('lng', { default: null });
@@ -8,86 +14,115 @@ const radius = defineModel<number | null>('radius', { default: null });
 const mapEl = ref<HTMLElement | null>(null);
 const loadError = ref<string | null>(null);
 
-const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
-
-let map: any = null;
-let marker: any = null;
-let circle: any = null;
-let clickListener: { remove: () => void } | null = null;
-let dragListener: { remove: () => void } | null = null;
-let radiusListener: { remove: () => void } | null = null;
+let map: maplibregl.Map | null = null;
+let marker: maplibregl.Marker | null = null;
+let areaSource: maplibregl.GeoJSONSource | null = null;
+let boundaryBounds: maplibregl.LngLatBounds | null = null;
 
 const effectiveRadius = () => radius.value ?? 1000;
 
-function googleMaps(): Promise<any> {
-    return new Promise((resolve, reject) => {
-        const existing = (window as any).google?.maps;
+function circlePolygon(
+    centerLat: number,
+    centerLng: number,
+    radiusMeters: number,
+): Feature {
+    const points: [number, number][] = [];
+    const dLat = radiusMeters / 111320;
+    const dLng =
+        radiusMeters / (111320 * Math.cos((centerLat * Math.PI) / 180));
 
-        if (existing) {
-            resolve(existing);
-            return;
-        }
-
-        const script = document.createElement('script');
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}`;
-        script.async = true;
-        script.onload = () => resolve((window as any).google.maps);
-        script.onerror = () => reject(new Error('load failed'));
-        document.head.appendChild(script);
-    });
-}
-
-function syncOverlays(maps: any) {
-    if (!map) {
-        return;
+    for (let i = 0; i <= 128; i++) {
+        const angle = (i / 128) * Math.PI * 2;
+        points.push([
+            centerLng + dLng * Math.cos(angle),
+            centerLat + dLat * Math.sin(angle),
+        ]);
     }
 
+    return {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'Polygon', coordinates: [points] },
+    };
+}
+
+function areaData(): Feature | null {
+    if (lat.value === null || lng.value === null) {
+        return null;
+    }
+
+    return circlePolygon(lat.value, lng.value, effectiveRadius());
+}
+
+function syncOverlays() {
     const hasLocation = lat.value !== null && lng.value !== null;
 
     if (!hasLocation) {
-        marker?.setMap(null);
-        circle?.setMap(null);
+        marker?.remove();
+        marker = null;
+        areaSource?.setData({ type: 'FeatureCollection', features: [] });
         return;
     }
 
-    const position = { lat: lat.value as number, lng: lng.value as number };
+    const position: [number, number] = [lng.value as number, lat.value as number];
 
     if (!marker) {
-        marker = new maps.Marker({
-            position,
-            map,
-            draggable: true,
-        });
+        const element = document.createElement('div');
+        element.style.cssText =
+            'width:14px;height:14px;border-radius:9999px;background:#4f46e5;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:grab';
 
-        dragListener = marker.addListener('dragend', () => {
-            const pos = marker.getPosition();
-            lat.value = pos.lat();
-            lng.value = pos.lng();
+        marker = new maplibregl.Marker({
+            element,
+            anchor: 'center',
+            draggable: true,
+        })
+            .setLngLat(position)
+            .addTo(map as maplibregl.Map);
+
+        marker.on('dragend', () => {
+            const point = marker?.getLngLat();
+
+            if (point) {
+                lat.value = point.lat;
+                lng.value = point.lng;
+            }
         });
     } else {
-        marker.setPosition(position);
-        marker.setMap(map);
+        marker.setLngLat(position);
     }
 
-    if (!circle) {
-        circle = new maps.Circle({
-            strokeColor: '#4f46e5',
-            strokeOpacity: 0.8,
-            strokeWeight: 2,
-            fillColor: '#4f46e5',
-            fillOpacity: 0.12,
-            map,
-            editable: true,
-        });
+    const data = areaData();
 
-        radiusListener = circle.addListener('radius_changed', () => {
-            radius.value = Math.round(circle.getRadius());
-        });
+    if (data) {
+        if (!areaSource) {
+            map?.addSource('task-area', {
+                type: 'geojson',
+                data,
+            });
+            map?.addLayer({
+                id: 'task-area-fill',
+                type: 'fill',
+                source: 'task-area',
+                paint: {
+                    'fill-color': '#4f46e5',
+                    'fill-opacity': 0.12,
+                },
+            });
+            map?.addLayer({
+                id: 'task-area-line',
+                type: 'line',
+                source: 'task-area',
+                paint: {
+                    'line-color': '#4f46e5',
+                    'line-width': 2,
+                    'line-opacity': 0.8,
+                },
+            });
+            areaSource = map?.getSource('task-area') as maplibregl.GeoJSONSource;
+        } else {
+            areaSource.setData(data);
+        }
     }
-
-    circle.setCenter(position);
-    circle.setRadius(effectiveRadius());
-    circle.setMap(map);
 }
 
 function setCenter(newLat: number, newLng: number) {
@@ -98,7 +133,7 @@ function setCenter(newLat: number, newLng: number) {
         radius.value = 1000;
     }
 
-    map?.panTo({ lat: newLat, lng: newLng });
+    map?.panTo([newLng, newLat]);
 }
 
 function clearArea() {
@@ -107,64 +142,178 @@ function clearArea() {
     radius.value = null;
 }
 
-async function init() {
-    if (!apiKey) {
-        loadError.value =
-            'Google Maps is not configured. Set VITE_GOOGLE_MAPS_API_KEY in your .env file.';
+function extendBounds(
+    bounds: maplibregl.LngLatBounds,
+    coords: unknown,
+): void {
+    if (!Array.isArray(coords)) {
+        return;
+    }
+
+    if (
+        coords.length >= 2 &&
+        typeof coords[0] === 'number' &&
+        typeof coords[1] === 'number'
+    ) {
+        bounds.extend([coords[0], coords[1]] as [number, number]);
+        return;
+    }
+
+    coords.forEach((child) => extendBounds(bounds, child));
+}
+
+/**
+ * Fetch the OpenFreeMap style and remove the "Western Sahara" place label
+ * by excluding it in every symbol layer's filter.
+ */
+async function loadStyle(): Promise<any> {
+    const response = await fetch(
+        'https://tiles.openfreemap.org/styles/liberty',
+    );
+    const style = await response.json();
+
+    // Drop all admin boundary layers — the Morocco GeoJSON overlay draws
+    // the country outline, and this hides the Western Sahara boundary.
+    style.layers = (style.layers ?? []).filter(
+        (layer: any) => !layer.id.startsWith('boundary_'),
+    );
+
+    const exclusion = [
+        'all',
+        ['!=', ['get', 'name:en'], 'Western Sahara'],
+        ['!=', ['get', 'name'], 'Western Sahara'],
+    ];
+
+    // Drop every feature named "Western Sahara" — place labels and the
+    // admin boundary lines that outline the territory.
+    for (const layer of style.layers ?? []) {
+        if (
+            layer.id === 'background' ||
+            layer.type === 'raster' ||
+            layer.type === 'raster-particle' ||
+            layer.type === 'hillshade'
+        ) {
+            continue;
+        }
+
+        layer.filter = layer.filter
+            ? ['all', layer.filter, ...exclusion.slice(1)]
+            : exclusion;
+    }
+
+    return style;
+}
+
+onMounted(async () => {
+    if (!mapEl.value) {
         return;
     }
 
     try {
-        const maps = await googleMaps();
-
+        const style = await loadStyle();
         const hasLocation = lat.value !== null && lng.value !== null;
-        const fallback = { lat: 20, lng: 0 };
 
-        map = new maps.Map(mapEl.value, {
+        map = new maplibregl.Map({
+            container: mapEl.value,
+            style,
             center: hasLocation
-                ? { lat: lat.value as number, lng: lng.value as number }
-                : fallback,
-            zoom: hasLocation ? 13 : 2,
-            mapTypeControl: false,
-            streetViewControl: false,
-            fullscreenControl: false,
+                ? [lng.value as number, lat.value as number]
+                : [-7.1, 31.8],
+            zoom: hasLocation ? 13 : 5,
         });
 
-        clickListener = map.addListener('click', (event: any) => {
-            setCenter(event.latLng.lat(), event.latLng.lng());
+        map.on('click', (event: maplibregl.MapMouseEvent) => {
+            setCenter(event.lngLat.lat, event.lngLat.lng);
         });
 
-        if (!hasLocation && navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    map.setCenter({
-                        lat: position.coords.latitude,
-                        lng: position.coords.longitude,
+        map.on('load', () => {
+            fetch('/geo/morocco.geojson')
+                .then((response) => response.json())
+                .then((data) => {
+                    if (!map) {
+                        return;
+                    }
+
+                    map.addSource('morocco-boundary', {
+                        type: 'geojson',
+                        data,
                     });
-                    map.setZoom(12);
-                },
-                () => {},
-            );
-        }
+                    map.addLayer({
+                        id: 'morocco-boundary-fill',
+                        type: 'fill',
+                        source: 'morocco-boundary',
+                        paint: {
+                            'fill-color': '#4f46e5',
+                            'fill-opacity': 0.04,
+                        },
+                    });
+                    map.addLayer({
+                        id: 'morocco-boundary-line',
+                        type: 'line',
+                        source: 'morocco-boundary',
+                        paint: {
+                            'line-color': '#4f46e5',
+                            'line-width': 2,
+                            'line-opacity': 0.9,
+                        },
+                    });
 
-        syncOverlays(maps);
+                    boundaryBounds = new maplibregl.LngLatBounds();
+                    extendBounds(
+                        boundaryBounds,
+                        data.geometries?.[0]?.coordinates ?? data.coordinates,
+                    );
+
+                    if (!hasLocation) {
+                        map.fitBounds(boundaryBounds, {
+                            padding: 24,
+                            maxZoom: 7,
+                            duration: 0,
+                        });
+                    }
+                })
+                .catch(() => {});
+
+            if (!hasLocation && navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const inside =
+                            boundaryBounds?.contains([
+                                position.coords.longitude,
+                                position.coords.latitude,
+                            ]) ?? false;
+
+                        if (inside) {
+                            map?.flyTo({
+                                center: [
+                                    position.coords.longitude,
+                                    position.coords.latitude,
+                                ],
+                                zoom: 12,
+                            });
+                        }
+                    },
+                    () => {},
+                );
+            }
+
+            syncOverlays();
+        });
     } catch {
-        loadError.value = 'Could not load Google Maps.';
-    }
-}
-
-watch([lat, lng, radius], () => {
-    if (map && (window as any).google?.maps) {
-        syncOverlays((window as any).google.maps);
+        loadError.value = 'Could not load the map.';
     }
 });
 
-onMounted(init);
+watch([lat, lng, radius], () => {
+    syncOverlays();
+});
 
 onBeforeUnmount(() => {
-    clickListener?.remove();
-    dragListener?.remove();
-    radiusListener?.remove();
+    map?.remove();
+    map = null;
+    marker = null;
+    areaSource = null;
+    boundaryBounds = null;
 });
 </script>
 
@@ -185,9 +334,9 @@ onBeforeUnmount(() => {
             />
             <input
                 type="range"
-                min="100"
+                min="10"
                 max="20000"
-                step="100"
+                step="10"
                 :value="effectiveRadius()"
                 :disabled="lat === null"
                 class="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600 disabled:opacity-40"
@@ -196,7 +345,11 @@ onBeforeUnmount(() => {
                 "
             />
             <span class="w-14 text-right text-xs text-slate-500">
-                {{ (effectiveRadius() / 1000).toFixed(1) }} km
+                {{
+                    effectiveRadius() < 1000
+                        ? `${effectiveRadius()} m`
+                        : `${(effectiveRadius() / 1000).toFixed(1)} km`
+                }}
             </span>
             <button
                 v-if="lat !== null"
@@ -210,7 +363,7 @@ onBeforeUnmount(() => {
 
         <p class="px-3 pb-2.5 text-xs text-slate-400">
             Click the map to place the area center, drag the marker to move it,
-            or drag the circle edge to resize.
+            or use the slider to resize the area.
         </p>
     </div>
 </template>

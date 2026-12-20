@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\TaskStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Employee;
 use App\Models\Task;
 use App\Models\TaskReport;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,15 @@ class TaskController extends Controller
         $tasks = $employee
             ? Task::query()
                 ->whereHas('assignees', fn ($query) => $query->where('employees.id', $employee->id))
-                ->with(['reports' => fn ($query) => $query->where('employee_id', $employee->id)])
+                ->with([
+                    'reports' => fn ($query) => $query
+                        ->where('employee_id', $employee->id)
+                        ->with('media'),
+                    'assignees' => fn ($query) => $query
+                        ->where('employees.id', $employee->id)
+                        ->select('employees.id')
+                        ->withPivot('status'),
+                ])
                 ->latest()
                 ->get()
                 ->map(fn (Task $task) => $this->taskPayload($task))
@@ -32,7 +41,8 @@ class TaskController extends Controller
     }
 
     /**
-     * Update the status of a task assigned to the authenticated employee.
+     * Update the authenticated employee's status on an assigned task,
+     * then recompute the task's aggregate status.
      */
     public function updateStatus(Request $request, Task $task): JsonResponse
     {
@@ -47,8 +57,9 @@ class TaskController extends Controller
             'status' => ['required', Rule::enum(TaskStatus::class)],
         ]);
 
-        $task->update(['status' => $validated['status']]);
-        $task->load(['reports' => fn ($query) => $query->where('employee_id', $employee->id)]);
+        $task->assignees()->updateExistingPivot($employee->id, ['status' => $validated['status']]);
+        $task->syncStatus();
+        $this->loadViewerRelations($task, $employee);
 
         return response()->json([
             'task' => $this->taskPayload($task),
@@ -67,6 +78,7 @@ class TaskController extends Controller
             'due_date' => $task->due_date?->toDateString(),
             'priority' => $task->priority->value,
             'status' => $task->status->value,
+            'employee_status' => $task->assignees->first()?->pivot?->status ?? TaskStatus::Pending->value,
             'location_lat' => $task->location_lat,
             'location_lng' => $task->location_lng,
             'location_radius' => $task->location_radius,
@@ -74,6 +86,22 @@ class TaskController extends Controller
                 ->map(fn (TaskReport $report) => $this->reportPayload($report))
                 ->values(),
         ];
+    }
+
+    /**
+     * Eager-load the relations needed to serialize a task for one employee.
+     */
+    private function loadViewerRelations(Task $task, Employee $employee): void
+    {
+        $task->load([
+            'reports' => fn ($query) => $query
+                ->where('employee_id', $employee->id)
+                ->with('media'),
+            'assignees' => fn ($query) => $query
+                ->where('employees.id', $employee->id)
+                ->select('employees.id')
+                ->withPivot('status'),
+        ]);
     }
 
     /**
@@ -85,6 +113,10 @@ class TaskController extends Controller
             'id' => $report->id,
             'description' => $report->description,
             'photo_urls' => $report->photo_urls,
+            'photo_thumbnails' => $report->photo_thumbnails,
+            'photo_ids' => $report->photo_ids,
+            'audio_urls' => $report->audio_urls,
+            'audio_ids' => $report->audio_ids,
             'created_at' => $report->created_at?->toIso8601String(),
             'updated_at' => $report->updated_at?->toIso8601String(),
         ];

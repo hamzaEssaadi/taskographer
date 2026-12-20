@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Task;
+use App\Models\TaskReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class TaskReportController extends Controller
 {
@@ -25,35 +26,89 @@ class TaskReportController extends Controller
         $validated = $request->validate([
             'description' => ['required', 'string'],
             'photos' => ['nullable', 'array'],
-            'photos.*' => ['image', 'max:5120'],
+            'photos.*' => ['image', 'max:10240'],
+            'audios' => ['nullable', 'array'],
+            'audios.*' => [
+                'file',
+                'max:20480',
+                'mimetypes:audio/webm,video/webm,audio/ogg,application/ogg,audio/mpeg,audio/mp3,audio/mp4,video/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/aacp,audio/x-hx-aac-adts,audio/wav,audio/x-wav,audio/wave,audio/flac,audio/x-flac,video/3gpp,video/3gpp2,video/x-m4v,application/octet-stream',
+            ],
         ]);
 
-        $photos = collect($request->file('photos', []))
-            ->map(fn ($file) => $file->store('reports', 'public'))
-            ->all();
+        $report = $task->reports()->where('employee_id', $employee->id)->first()
+            ?? $task->reports()->make(['employee_id' => $employee->id]);
 
-        $report = $task->reports()->where('employee_id', $employee->id)->first();
+        $report->description = $validated['description'];
+        $report->save();
 
-        $data = ['description' => $validated['description']];
+        $files = $request->file('photos', []);
 
-        if ($photos !== []) {
-            if ($report?->photos) {
-                Storage::disk('public')->delete($report->photos);
-            }
-
-            $data['photos'] = $photos;
+        foreach ($files as $file) {
+            $report->addMedia($file)->toMediaCollection('photos');
         }
 
-        if ($report) {
-            $report->update($data);
-        } else {
-            $task->reports()->create($data + ['employee_id' => $employee->id]);
+        $audioFiles = $request->file('audios', []);
+
+        foreach ($audioFiles as $file) {
+            $report->addMedia($file)->toMediaCollection('audios');
         }
 
-        $task->load(['reports' => fn ($query) => $query->where('employee_id', $employee->id)]);
+        $task->load(['reports' => fn ($query) => $query
+            ->where('employee_id', $employee->id)
+            ->with('media')]);
 
         return response()->json([
             'message' => 'Report submitted.',
+            'task' => $tasks->taskPayload($task),
+        ]);
+    }
+
+    /**
+     * Remove a single photo from the authenticated employee's report.
+     */
+    public function destroyPhoto(Request $request, Task $task, Media $media, TaskController $tasks): JsonResponse
+    {
+        return $this->destroyMedia($request, $task, $media, $tasks, 'photos', 'Photo removed.');
+    }
+
+    /**
+     * Remove a single audio recording from the authenticated employee's report.
+     */
+    public function destroyAudio(Request $request, Task $task, Media $media, TaskController $tasks): JsonResponse
+    {
+        return $this->destroyMedia($request, $task, $media, $tasks, 'audios', 'Audio removed.');
+    }
+
+    /**
+     * Remove a media item that belongs to the authenticated employee's report.
+     */
+    private function destroyMedia(
+        Request $request,
+        Task $task,
+        Media $media,
+        TaskController $tasks,
+        string $collection,
+        string $message,
+    ): JsonResponse {
+        $employee = $request->user()->employee;
+
+        $report = $task->reports()->where('employee_id', $employee?->id)->first();
+
+        abort_unless(
+            $report && $media->model_type === TaskReport::class
+                && $media->model_id === $report->id
+                && $media->collection_name === $collection,
+            404,
+        );
+
+        $media->delete();
+
+        $task->load(['reports' => fn ($query) => $query
+            ->where('employee_id', $employee->id)
+            ->with('media')]);
+
+        return response()->json([
+            'message' => $message,
             'task' => $tasks->taskPayload($task),
         ]);
     }

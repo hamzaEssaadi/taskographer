@@ -24,6 +24,9 @@ interface Assignee {
     full_name: string;
     job_title: string;
     type: 'supervisor' | 'field_worker';
+    pivot: {
+        status: 'pending' | 'validated' | 'blocked';
+    };
 }
 
 interface Task {
@@ -32,6 +35,7 @@ interface Task {
     description: string | null;
     due_date: string | null;
     priority: 'normal' | 'high' | 'urgent';
+    status: 'pending' | 'validated' | 'blocked';
     recurrence: string;
     recurrence_interval: number | null;
     recurrence_weekday: number | null;
@@ -138,9 +142,27 @@ function formatDate(date: string | null): string {
 }
 
 const priorityClasses: Record<Task['priority'], string> = {
-    normal: 'bg-slate-100 text-slate-600',
+    normal: 'bg-blue-100 text-blue-700',
     high: 'bg-amber-100 text-amber-700',
     urgent: 'bg-red-100 text-red-700',
+};
+
+const statusClasses: Record<Task['status'], string> = {
+    pending: 'bg-amber-100 text-amber-700',
+    validated: 'bg-emerald-100 text-emerald-700',
+    blocked: 'bg-red-100 text-red-700',
+};
+
+const assigneeChipClasses: Record<Assignee['pivot']['status'], string> = {
+    pending: 'bg-amber-50 text-amber-700 ring-amber-200',
+    validated: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    blocked: 'bg-red-50 text-red-700 ring-red-200',
+};
+
+const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
+    pending: 'bg-amber-400',
+    validated: 'bg-emerald-500',
+    blocked: 'bg-red-500',
 };
 </script>
 
@@ -189,6 +211,13 @@ const priorityClasses: Record<Task['priority'], string> = {
                                     {{ task.priority }}
                                 </span>
                                 <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+                                    :class="statusClasses[task.status]"
+                                    :title="`Status: ${task.status}`"
+                                >
+                                    {{ task.status }}
+                                </span>
+                                <span
                                     v-if="task.recurrence !== 'none'"
                                     class="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700"
                                     :title="recurrenceTitle(task)"
@@ -230,10 +259,19 @@ const priorityClasses: Record<Task['priority'], string> = {
                         <span
                             v-for="assignee in task.assignees"
                             :key="assignee.id"
-                            class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600"
+                            class="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ring-1 ring-inset"
+                            :class="assigneeChipClasses[assignee.pivot.status]"
                         >
+                            <span
+                                class="h-2 w-2 rounded-full"
+                                :class="assigneeDotClasses[assignee.pivot.status]"
+                            />
                             {{ assignee.full_name }}
-                            <span class="text-slate-400">·</span>
+                            <span class="opacity-60">·</span>
+                            <span class="font-semibold capitalize">
+                                {{ assignee.pivot.status }}
+                            </span>
+                            <span class="opacity-60">·</span>
                             {{ assignee.job_title }}
                         </span>
                     </div>

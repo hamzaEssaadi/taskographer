@@ -123,7 +123,7 @@ class Task extends Model
      */
     public function assignees(): BelongsToMany
     {
-        return $this->belongsToMany(Employee::class, 'task_employee');
+        return $this->belongsToMany(Employee::class, 'task_employee')->withPivot('status');
     }
 
     /**
@@ -132,6 +132,29 @@ class Task extends Model
     public function reports(): HasMany
     {
         return $this->hasMany(TaskReport::class);
+    }
+
+    /**
+     * Recompute the aggregate status from assignees' pivot statuses.
+     *
+     * Blocked wins over pending; validated only when every assignee validated.
+     */
+    public function syncStatus(): void
+    {
+        $statuses = $this->assignees()
+            ->pluck('task_employee.status')
+            ->map(fn (string $status) => TaskStatus::from($status));
+
+        $status = match (true) {
+            $statuses->isEmpty() => TaskStatus::Pending,
+            $statuses->contains(TaskStatus::Blocked) => TaskStatus::Blocked,
+            $statuses->contains(TaskStatus::Pending) => TaskStatus::Pending,
+            default => TaskStatus::Validated,
+        };
+
+        if ($this->status !== $status) {
+            $this->forceFill(['status' => $status])->save();
+        }
     }
 
     /**
