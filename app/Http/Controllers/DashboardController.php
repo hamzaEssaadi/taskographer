@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\EmployeeType;
 use App\Models\Task;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,8 +26,8 @@ class DashboardController extends Controller
                     ->where('employee_id', $employee->id)
                     ->with('media')])
                 ->latest()
-                ->get()
-            : collect();
+                ->paginate(12)
+            : new LengthAwarePaginator([], 0, 12);
 
         return Inertia::render('Dashboard', [
             'tasks' => $tasks,

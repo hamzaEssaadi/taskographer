@@ -32,12 +32,25 @@ class TaskReportController extends Controller
                 'max:20480',
                 'mimetypes:audio/webm,video/webm,audio/ogg,application/ogg,audio/mpeg,audio/mp3,audio/mp4,video/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/aacp,audio/x-hx-aac-adts,audio/wav,audio/x-wav,audio/wave,audio/flac,audio/x-flac,video/3gpp,video/3gpp2,video/x-m4v,application/octet-stream',
             ],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'min:0'],
+            'mocked' => ['nullable', 'boolean'],
         ]);
 
         $report = $task->reports()->where('employee_id', $employee->id)->first()
             ?? $task->reports()->make(['employee_id' => $employee->id]);
 
         $report->description = $validated['description'];
+
+        if (isset($validated['latitude'], $validated['longitude'])) {
+            $report->latitude = $validated['latitude'];
+            $report->longitude = $validated['longitude'];
+            $report->accuracy = $validated['accuracy'] ?? null;
+        }
+
+        $report->is_mock_location = (bool) ($validated['mocked'] ?? false);
+        $report->evaluateLocation($task);
         $report->save();
 
         $files = $request->file('photos', []);

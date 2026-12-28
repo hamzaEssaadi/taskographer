@@ -13,6 +13,8 @@ import {
 import { ref } from 'vue';
 import AppHeader from '@/components/AppHeader.vue';
 import FlashToast from '@/components/FlashToast.vue';
+import Pagination from '@/components/Pagination.vue';
+import type { Paginator } from '@/types';
 import {
     create as createTask,
     destroy,
@@ -24,9 +26,6 @@ interface Assignee {
     full_name: string;
     job_title: string;
     type: 'supervisor' | 'field_worker';
-    pivot: {
-        status: 'pending' | 'validated' | 'blocked';
-    };
 }
 
 interface Task {
@@ -35,20 +34,22 @@ interface Task {
     description: string | null;
     due_date: string | null;
     priority: 'normal' | 'high' | 'urgent';
-    status: 'pending' | 'validated' | 'blocked';
     recurrence: string;
     recurrence_interval: number | null;
     recurrence_weekday: number | null;
     recurrence_day_of_month: number | null;
     recurrence_ends_on: string | null;
-    reports_count: number;
     assignees: Assignee[];
+    creator: {
+        id: number;
+        name: string;
+    } | null;
     created_at: string;
     updated_at: string;
 }
 
 defineProps<{
-    tasks: Task[];
+    tasks: Paginator<Task>;
 }>();
 
 const taskToDelete = ref<Task | null>(null);
@@ -119,16 +120,6 @@ function recurrenceTitle(task: Task): string {
     return `Repeats ${task.recurrence}`;
 }
 
-function initials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part.charAt(0))
-        .join('')
-        .toUpperCase();
-}
-
 function formatDate(date: string | null): string {
     if (!date) {
         return 'No due date';
@@ -147,23 +138,6 @@ const priorityClasses: Record<Task['priority'], string> = {
     urgent: 'bg-red-100 text-red-700',
 };
 
-const statusClasses: Record<Task['status'], string> = {
-    pending: 'bg-amber-100 text-amber-700',
-    validated: 'bg-emerald-100 text-emerald-700',
-    blocked: 'bg-red-100 text-red-700',
-};
-
-const assigneeChipClasses: Record<Assignee['pivot']['status'], string> = {
-    pending: 'bg-amber-50 text-amber-700 ring-amber-200',
-    validated: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    blocked: 'bg-red-50 text-red-700 ring-red-200',
-};
-
-const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
-    pending: 'bg-amber-400',
-    validated: 'bg-emerald-500',
-    blocked: 'bg-red-500',
-};
 </script>
 
 <template>
@@ -177,8 +151,8 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
                 <div>
                     <h1 class="text-2xl font-semibold text-slate-900">Tasks</h1>
                     <p class="mt-1 text-sm text-slate-500">
-                        {{ tasks.length }}
-                        {{ tasks.length === 1 ? 'task' : 'tasks' }} assigned to your team.
+                        {{ tasks.total }}
+                        {{ tasks.total === 1 ? 'task' : 'tasks' }} assigned to your team.
                     </p>
                 </div>
 
@@ -194,7 +168,7 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
             <!-- Task list -->
             <ul class="mt-8 space-y-4">
                 <li
-                    v-for="task in tasks"
+                    v-for="task in tasks.data"
                     :key="task.id"
                     class="rounded-2xl border border-slate-200 bg-white p-5"
                 >
@@ -211,13 +185,6 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
                                     {{ task.priority }}
                                 </span>
                                 <span
-                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
-                                    :class="statusClasses[task.status]"
-                                    :title="`Status: ${task.status}`"
-                                >
-                                    {{ task.status }}
-                                </span>
-                                <span
                                     v-if="task.recurrence !== 'none'"
                                     class="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700"
                                     :title="recurrenceTitle(task)"
@@ -230,9 +197,10 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
                                 {{ task.description }}
                             </p>
                             <p class="mt-1 text-xs text-slate-400">
-                                Due {{ formatDate(task.due_date) }} ·
-                                {{ task.reports_count }}
-                                {{ task.reports_count === 1 ? 'report' : 'reports' }}
+                                Due {{ formatDate(task.due_date) }}
+                                <template v-if="task.creator">
+                                    · Manager {{ task.creator.name }}</template
+                                >
                             </p>
                         </div>
 
@@ -259,26 +227,16 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
                         <span
                             v-for="assignee in task.assignees"
                             :key="assignee.id"
-                            class="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ring-1 ring-inset"
-                            :class="assigneeChipClasses[assignee.pivot.status]"
+                            class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600"
                         >
-                            <span
-                                class="h-2 w-2 rounded-full"
-                                :class="assigneeDotClasses[assignee.pivot.status]"
-                            />
-                            {{ assignee.full_name }}
-                            <span class="opacity-60">·</span>
-                            <span class="font-semibold capitalize">
-                                {{ assignee.pivot.status }}
-                            </span>
-                            <span class="opacity-60">·</span>
                             {{ assignee.job_title }}
                         </span>
                     </div>
+
                 </li>
 
                 <li
-                    v-if="tasks.length === 0"
+                    v-if="tasks.data.length === 0"
                     class="rounded-2xl border-2 border-dashed border-slate-300 bg-white px-6 py-16 text-center"
                 >
                     <FontAwesomeIcon icon="list-check" class="mx-auto h-10 w-10 text-slate-300" />
@@ -288,6 +246,8 @@ const assigneeDotClasses: Record<Assignee['pivot']['status'], string> = {
                     </p>
                 </li>
             </ul>
+
+            <Pagination :links="tasks.links" />
 
             <!-- Delete confirmation -->
             <AlertDialogRoot

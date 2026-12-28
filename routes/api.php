@@ -12,6 +12,8 @@ Route::middleware('api.authenticated')->group(function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('api.logout');
 
     Route::get('/tasks', [TaskController::class, 'index'])->name('api.tasks.index');
+    Route::post('/tasks', [TaskController::class, 'store'])->name('api.tasks.store');
+    Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->name('api.tasks.destroy');
     Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus'])->name('api.tasks.status');
     Route::post('/tasks/{task}/report', [TaskReportController::class, 'store'])->name('api.tasks.report.store');
     Route::delete('/tasks/{task}/report/photos/{media}', [TaskReportController::class, 'destroyPhoto'])->name('api.tasks.report.photo.destroy');

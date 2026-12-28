@@ -14,6 +14,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Spatie\Image\Enums\Fit;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
  * @property int $id
@@ -35,10 +39,12 @@ use Illuminate\Support\Facades\DB;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-class Task extends Model
+class Task extends Model implements HasMedia
 {
     /** @use HasFactory<TaskFactory> */
     use HasFactory;
+
+    use InteractsWithMedia;
 
     /**
      * How far ahead recurring instances are generated.
@@ -58,6 +64,7 @@ class Task extends Model
     protected $fillable = [
         'parent_task_id',
         'created_by',
+        'is_spontaneous',
         'title',
         'description',
         'due_date',
@@ -82,6 +89,7 @@ class Task extends Model
     {
         return [
             'due_date' => 'date',
+            'is_spontaneous' => 'boolean',
             'priority' => TaskPriority::class,
             'status' => TaskStatus::class,
             'recurrence' => TaskRecurrence::class,
@@ -135,6 +143,62 @@ class Task extends Model
     }
 
     /**
+     * Register the media collections for task attachments.
+     */
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection('photos');
+        $this->addMediaCollection('audios');
+    }
+
+    /**
+     * Register media conversions.
+     */
+    public function registerMediaConversions(?Media $media = null): void
+    {
+        $this->addMediaConversion('thumb')
+            ->fit(Fit::Crop, 400, 400);
+    }
+
+    /**
+     * Public URLs for the task's photos.
+     *
+     * @return list<string>
+     */
+    public function getPhotoUrlsAttribute(): array
+    {
+        return $this->getMedia('photos')
+            ->map(fn (Media $media) => $media->getUrl())
+            ->all();
+    }
+
+    /**
+     * Thumbnail URLs for the task's photos.
+     *
+     * @return list<string>
+     */
+    public function getPhotoThumbnailsAttribute(): array
+    {
+        return $this->getMedia('photos')
+            ->map(fn (Media $media) => $media->hasGeneratedConversion('thumb')
+                ? $media->getUrl('thumb')
+                : $media->getUrl())
+            ->all();
+    }
+
+    /**
+     * Public URLs for the task's audio recordings.
+     *
+     * @return list<string>
+     */
+    public function getAudioUrlsAttribute(): array
+    {
+        return $this->getMedia('audios')
+            ->map(fn (Media $media) => $media->getUrl())
+            ->all();
+    }
+
+    /**
      * Recompute the aggregate status from assignees' pivot statuses.
      *
      * Blocked wins over pending; validated only when every assignee validated.
@@ -155,6 +219,28 @@ class Task extends Model
         if ($this->status !== $status) {
             $this->forceFill(['status' => $status])->save();
         }
+    }
+
+    /**
+     * Great-circle distance in meters between this task's location and
+     * the given coordinates, or null when the task has no location.
+     */
+    public function distanceTo(float $latitude, float $longitude): ?float
+    {
+        if ($this->location_lat === null || $this->location_lng === null) {
+            return null;
+        }
+
+        $earthRadius = 6371000;
+        $latFrom = deg2rad($this->location_lat);
+        $latTo = deg2rad($latitude);
+        $deltaLat = deg2rad($latitude - $this->location_lat);
+        $deltaLng = deg2rad($longitude - $this->location_lng);
+
+        $a = sin($deltaLat / 2) ** 2
+            + cos($latFrom) * cos($latTo) * sin($deltaLng / 2) ** 2;
+
+        return $earthRadius * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     /**

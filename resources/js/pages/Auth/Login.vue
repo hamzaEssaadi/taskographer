@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { store } from '@/actions/App/Http/Controllers/AuthController';
+import { create as forgotPassword } from '@/actions/App/Http/Controllers/PasswordResetController';
 
 const form = useForm({
     email: '',
@@ -83,10 +84,19 @@ function submit() {
                     </div>
                 </div>
 
+                <div class="mt-6 flex items-center justify-between">
+                    <Link
+                        :href="forgotPassword.url()"
+                        class="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                    >
+                        Forgot password?
+                    </Link>
+                </div>
+
                 <button
                     type="submit"
                     :disabled="form.processing"
-                    class="mt-6 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+                    class="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
                 >
                     {{ form.processing ? 'Signing in…' : 'Sign in' }}
                 </button>

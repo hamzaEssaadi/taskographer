@@ -3,12 +3,13 @@ import { Link, router, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { destroy as logout } from '@/actions/App/Http/Controllers/AuthController';
 import { edit as editProfile } from '@/actions/App/Http/Controllers/ProfileController';
+import { index as achievementsIndex } from '@/actions/App/Http/Controllers/AchievementController';
 import { index as employeesIndex } from '@/actions/App/Http/Controllers/EmployeeController';
 import { index as tasksIndex } from '@/actions/App/Http/Controllers/TaskController';
 import { dashboard } from '@/routes';
 import type { Auth, EmployeeProfile } from '@/types/auth';
 
-type NavKey = 'employees' | 'tasks' | 'dashboard';
+type NavKey = 'employees' | 'tasks' | 'dashboard' | 'achievements';
 
 const props = defineProps<{
     active?: NavKey;
@@ -33,6 +34,11 @@ const navItems = computed(() => {
 
     if (canManageTasks) {
         items.push({ key: 'tasks', label: 'Tasks', url: tasksIndex.url() });
+        items.push({
+            key: 'achievements',
+            label: 'Achievements',
+            url: achievementsIndex.url(),
+        });
     }
 
     return items;

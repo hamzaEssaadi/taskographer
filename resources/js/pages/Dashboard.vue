@@ -12,6 +12,8 @@ import {
 import { ref } from 'vue';
 import AppHeader from '@/components/AppHeader.vue';
 import FlashToast from '@/components/FlashToast.vue';
+import Pagination from '@/components/Pagination.vue';
+import type { Paginator } from '@/types';
 import {
     destroyAudio as destroyReportAudio,
     destroyPhoto as destroyReportPhoto,
@@ -44,7 +46,7 @@ interface MyTask {
 }
 
 defineProps<{
-    tasks: MyTask[];
+    tasks: Paginator<MyTask>;
     canManageTasks: boolean;
 }>();
 
@@ -88,12 +90,20 @@ function submitReport() {
 }
 
 function removePhoto(taskId: number, mediaId: number) {
+    if (!window.confirm('Remove this photo from the report?')) {
+        return;
+    }
+
     router.delete(destroyReportPhoto.url({ task: taskId, media: mediaId }), {
         preserveScroll: true,
     });
 }
 
 function removeAudio(taskId: number, mediaId: number) {
+    if (!window.confirm('Remove this audio from the report?')) {
+        return;
+    }
+
     router.delete(destroyReportAudio.url({ task: taskId, media: mediaId }), {
         preserveScroll: true,
     });
@@ -140,7 +150,7 @@ const statusClasses: Record<MyTask['status'], string> = {
 
             <ul class="mt-8 space-y-4">
                 <li
-                    v-for="task in tasks"
+                    v-for="task in tasks.data"
                     :key="task.id"
                     class="rounded-2xl border border-slate-200 bg-white p-5"
                 >
@@ -272,7 +282,7 @@ const statusClasses: Record<MyTask['status'], string> = {
                 </li>
 
                 <li
-                    v-if="tasks.length === 0"
+                    v-if="tasks.data.length === 0"
                     class="rounded-2xl border-2 border-dashed border-slate-300 bg-white px-6 py-16 text-center"
                 >
                     <FontAwesomeIcon
@@ -288,6 +298,8 @@ const statusClasses: Record<MyTask['status'], string> = {
                     </p>
                 </li>
             </ul>
+
+            <Pagination :links="tasks.links" />
 
             <!-- Report dialog -->
             <DialogRoot v-model:open="reportOpen">

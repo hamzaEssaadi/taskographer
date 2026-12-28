@@ -3,6 +3,10 @@
 use App\Enums\EmployeeType;
 use App\Models\Employee;
 use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Inertia\Testing\AssertableInertia;
 use PHPOpenSourceSaver\JWTAuth\Facades\JWTAuth;
 
@@ -74,4 +78,59 @@ test('user can log out', function () {
     $this->actingAs(User::factory()->create())
         ->post(route('logout'))
         ->assertRedirect(route('home'));
+});
+
+test('forgot password page can be viewed', function () {
+    $this->get(route('password.request'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('Auth/ForgotPassword'));
+});
+
+test('password reset link is sent to existing user', function () {
+    Notification::fake();
+    $user = User::factory()->create();
+
+    $this->post(route('password.email'), ['email' => $user->email])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    Notification::assertSentTo($user, ResetPassword::class);
+});
+
+test('password reset link request for unknown email still succeeds', function () {
+    Notification::fake();
+
+    $this->post(route('password.email'), ['email' => 'nobody@example.com'])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    Notification::assertNothingSent();
+});
+
+test('user can reset password with valid token and is logged in', function (EmployeeType $type) {
+    [$user] = employeeUser($type, 'old-password');
+    $token = Password::broker()->createToken($user);
+
+    $response = $this->post(route('password.update'), [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => 'new-secret-password',
+        'password_confirmation' => 'new-secret-password',
+    ]);
+
+    $response->assertCookie('jwt_token');
+    $response->assertRedirect($user->is_admin ? route('employees.index') : route('dashboard'));
+
+    expect(Hash::check('new-secret-password', $user->fresh()->password))->toBeTrue();
+})->with([EmployeeType::Supervisor, EmployeeType::FieldWorker]);
+
+test('password cannot be reset with invalid token', function () {
+    $user = User::factory()->create();
+
+    $this->post(route('password.update'), [
+        'token' => 'invalid-token',
+        'email' => $user->email,
+        'password' => 'new-secret-password',
+        'password_confirmation' => 'new-secret-password',
+    ])->assertSessionHasErrors('email');
 });

@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\AchievementController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskReportController;
@@ -11,6 +13,11 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [AuthController::class, 'create'])->name('home');
 Route::post('/login', [AuthController::class, 'store'])->name('login.store');
 Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
+
+Route::get('/forgot-password', [PasswordResetController::class, 'create'])->name('password.request');
+Route::post('/forgot-password', [PasswordResetController::class, 'store'])->name('password.email');
+Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
+Route::post('/reset-password', [PasswordResetController::class, 'update'])->name('password.update');
 
 Route::middleware('authenticated')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
@@ -27,6 +34,8 @@ Route::middleware('authenticated')->group(function () {
         Route::post('/tasks', [TaskController::class, 'store'])->name('tasks.store');
         Route::put('/tasks/{task}', [TaskController::class, 'update'])->name('tasks.update');
         Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->name('tasks.destroy');
+        Route::get('/achievements', [AchievementController::class, 'index'])->name('achievements.index');
+        Route::get('/achievements/{task}', [AchievementController::class, 'show'])->name('achievements.show');
     });
 
     Route::middleware('admin')->group(function () {

@@ -23,14 +23,14 @@ class TaskController extends Controller
     {
         return Inertia::render('Tasks/Index', [
             'tasks' => Task::query()
+                ->where('is_spontaneous', false)
                 ->with([
                     'assignees' => fn ($query) => $query
-                        ->select('id', 'full_name', 'job_title', 'type')
-                        ->withPivot('status'),
+                        ->select('id', 'full_name', 'job_title', 'type'),
+                    'creator:id,name',
                 ])
-                ->withCount('reports')
                 ->latest()
-                ->get(),
+                ->paginate(12),
         ]);
     }
 
@@ -47,8 +47,12 @@ class TaskController extends Controller
      */
     public function edit(Task $task): Response
     {
+        $task->load([
+            'assignees:id,full_name,job_title,type',
+        ]);
+
         return Inertia::render('Tasks/Edit', [
-            'task' => $task->load('assignees:id,full_name,job_title,type'),
+            'task' => $task,
             ...$this->formProps(),
         ]);
     }

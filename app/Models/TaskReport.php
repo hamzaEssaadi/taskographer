@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Database\Factories\TaskReportFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -16,12 +18,21 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property int $task_id
  * @property int $employee_id
  * @property string $description
+ * @property float|null $latitude
+ * @property float|null $longitude
+ * @property float|null $accuracy
+ * @property int|null $distance_m
+ * @property bool $is_mock_location
+ * @property bool $location_flagged
  * @property list<string>|null $photos
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 class TaskReport extends Model implements HasMedia
 {
+    /** @use HasFactory<TaskReportFactory> */
+    use HasFactory;
+
     use InteractsWithMedia;
 
     /**
@@ -33,6 +44,12 @@ class TaskReport extends Model implements HasMedia
         'task_id',
         'employee_id',
         'description',
+        'latitude',
+        'longitude',
+        'accuracy',
+        'distance_m',
+        'is_mock_location',
+        'location_flagged',
     ];
 
     /**
@@ -51,6 +68,12 @@ class TaskReport extends Model implements HasMedia
     {
         return [
             'photos' => 'array',
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'accuracy' => 'float',
+            'distance_m' => 'integer',
+            'is_mock_location' => 'boolean',
+            'location_flagged' => 'boolean',
         ];
     }
 
@@ -142,6 +165,33 @@ class TaskReport extends Model implements HasMedia
     public function getAudioIdsAttribute(): array
     {
         return $this->getMedia('audios')->pluck('id')->all();
+    }
+
+    /**
+     * Recompute the report's distance to the task location and flag it
+     * when the GPS fix is mocked, missing, or outside the task geofence.
+     */
+    public function evaluateLocation(Task $task): void
+    {
+        $this->is_mock_location = (bool) $this->is_mock_location;
+        $this->distance_m = null;
+        $this->location_flagged = $this->is_mock_location;
+
+        if ($task->location_lat === null || $task->location_lng === null) {
+            return;
+        }
+
+        if ($this->latitude === null || $this->longitude === null) {
+            $this->location_flagged = true;
+
+            return;
+        }
+
+        $distance = $task->distanceTo($this->latitude, $this->longitude);
+        $this->distance_m = $distance === null ? null : (int) round($distance);
+
+        $threshold = $task->location_radius ?? 1000;
+        $this->location_flagged = $this->location_flagged || $this->distance_m > $threshold;
     }
 
     /**

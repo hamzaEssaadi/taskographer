@@ -193,7 +193,7 @@ test('location fields reject out of range values', function () {
         'employee_ids' => [1],
         'location_lat' => 95,
         'location_lng' => 200,
-        'location_radius' => 10,
+        'location_radius' => 5,
     ]);
 
     $response->assertSessionHasErrors(['location_lat', 'location_lng', 'location_radius']);
@@ -213,8 +213,8 @@ test('dashboard shows only tasks assigned to the employee', function () {
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('Dashboard')
-            ->has('tasks', 1)
-            ->where('tasks.0.id', $assigned->id)
+            ->has('tasks.data', 1)
+            ->where('tasks.data.0.id', $assigned->id)
             ->where('canManageTasks', false));
 });
 

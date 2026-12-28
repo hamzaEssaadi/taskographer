@@ -1,11 +1,25 @@
 <script setup lang="ts">
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as maplibregl from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Feature } from 'geojson';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-maplibregl.config.WORKER_URL = workerUrl;
+import { loadMapStyle } from '@/lib/map';
+
+interface ReportMarker {
+    latitude: number;
+    longitude: number;
+    label: string;
+    flagged?: boolean;
+}
+
+const props = withDefaults(
+    defineProps<{
+        points?: ReportMarker[];
+        readonly?: boolean;
+    }>(),
+    { readonly: false },
+);
 
 const lat = defineModel<number | null>('lat', { default: null });
 const lng = defineModel<number | null>('lng', { default: null });
@@ -16,6 +30,7 @@ const loadError = ref<string | null>(null);
 
 let map: maplibregl.Map | null = null;
 let marker: maplibregl.Marker | null = null;
+let reportMarkers: maplibregl.Marker[] = [];
 let areaSource: maplibregl.GeoJSONSource | null = null;
 let boundaryBounds: maplibregl.LngLatBounds | null = null;
 
@@ -54,6 +69,40 @@ function areaData(): Feature | null {
     return circlePolygon(lat.value, lng.value, effectiveRadius());
 }
 
+function syncReportMarkers() {
+    reportMarkers.forEach((reportMarker) => reportMarker.remove());
+    reportMarkers = [];
+
+    for (const point of props.points ?? []) {
+        const element = document.createElement('div');
+        element.style.cssText =
+            'display:flex;align-items:center;gap:4px;' +
+            'background:#fff;border:1px solid #e2e8f0;border-radius:9999px;' +
+            'padding:2px 8px 2px 4px;font-size:11px;font-weight:600;' +
+            'color:#0f172a;white-space:nowrap;' +
+            'box-shadow:0 2px 6px rgba(15,23,42,.25);cursor:pointer';
+
+        const dot = document.createElement('span');
+        dot.style.cssText =
+            `width:10px;height:10px;border-radius:9999px;flex-shrink:0;` +
+            `background:${point.flagged ? '#ef4444' : '#10b981'};` +
+            'border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)';
+        element.appendChild(dot);
+        element.appendChild(document.createTextNode(point.label));
+
+        const reportMarker = new maplibregl.Marker({ element, anchor: 'bottom' })
+            .setLngLat([point.longitude, point.latitude])
+            .addTo(map as maplibregl.Map);
+
+        const popup = document.createElement('div');
+        popup.className = 'px-1 py-0.5 text-xs';
+        popup.innerHTML = `<div class="font-semibold text-slate-900">${point.label.replace(/</g, '&lt;')}</div>`;
+        reportMarker.setPopup(new maplibregl.Popup({ offset: 14 }).setDOMContent(popup));
+
+        reportMarkers.push(reportMarker);
+    }
+}
+
 function syncOverlays() {
     const hasLocation = lat.value !== null && lng.value !== null;
 
@@ -80,6 +129,14 @@ function syncOverlays() {
             .addTo(map as maplibregl.Map);
 
         marker.on('dragend', () => {
+            if (props.readonly) {
+                if (lat.value !== null && lng.value !== null) {
+                    marker?.setLngLat([lng.value, lat.value]);
+                }
+
+                return;
+            }
+
             const point = marker?.getLngLat();
 
             if (point) {
@@ -162,55 +219,13 @@ function extendBounds(
     coords.forEach((child) => extendBounds(bounds, child));
 }
 
-/**
- * Fetch the OpenFreeMap style and remove the "Western Sahara" place label
- * by excluding it in every symbol layer's filter.
- */
-async function loadStyle(): Promise<any> {
-    const response = await fetch(
-        'https://tiles.openfreemap.org/styles/liberty',
-    );
-    const style = await response.json();
-
-    // Drop all admin boundary layers — the Morocco GeoJSON overlay draws
-    // the country outline, and this hides the Western Sahara boundary.
-    style.layers = (style.layers ?? []).filter(
-        (layer: any) => !layer.id.startsWith('boundary_'),
-    );
-
-    const exclusion = [
-        'all',
-        ['!=', ['get', 'name:en'], 'Western Sahara'],
-        ['!=', ['get', 'name'], 'Western Sahara'],
-    ];
-
-    // Drop every feature named "Western Sahara" — place labels and the
-    // admin boundary lines that outline the territory.
-    for (const layer of style.layers ?? []) {
-        if (
-            layer.id === 'background' ||
-            layer.type === 'raster' ||
-            layer.type === 'raster-particle' ||
-            layer.type === 'hillshade'
-        ) {
-            continue;
-        }
-
-        layer.filter = layer.filter
-            ? ['all', layer.filter, ...exclusion.slice(1)]
-            : exclusion;
-    }
-
-    return style;
-}
-
 onMounted(async () => {
     if (!mapEl.value) {
         return;
     }
 
     try {
-        const style = await loadStyle();
+        const style = await loadMapStyle();
         const hasLocation = lat.value !== null && lng.value !== null;
 
         map = new maplibregl.Map({
@@ -223,6 +238,10 @@ onMounted(async () => {
         });
 
         map.on('click', (event: maplibregl.MapMouseEvent) => {
+            if (props.readonly) {
+                return;
+            }
+
             setCenter(event.lngLat.lat, event.lngLat.lng);
         });
 
@@ -298,6 +317,7 @@ onMounted(async () => {
             }
 
             syncOverlays();
+            syncReportMarkers();
         });
     } catch {
         loadError.value = 'Could not load the map.';
@@ -308,10 +328,21 @@ watch([lat, lng, radius], () => {
     syncOverlays();
 });
 
+watch(
+    () => props.points,
+    () => {
+        if (map?.isStyleLoaded()) {
+            syncReportMarkers();
+        }
+    },
+    { deep: true },
+);
+
 onBeforeUnmount(() => {
     map?.remove();
     map = null;
     marker = null;
+    reportMarkers = [];
     areaSource = null;
     boundaryBounds = null;
 });
@@ -338,7 +369,7 @@ onBeforeUnmount(() => {
                 max="20000"
                 step="10"
                 :value="effectiveRadius()"
-                :disabled="lat === null"
+                :disabled="lat === null || readonly"
                 class="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600 disabled:opacity-40"
                 @input="
                     radius = Number(($event.target as HTMLInputElement).value)
@@ -352,7 +383,7 @@ onBeforeUnmount(() => {
                 }}
             </span>
             <button
-                v-if="lat !== null"
+                v-if="lat !== null && !readonly"
                 type="button"
                 class="text-xs font-medium text-red-600 transition hover:text-red-500"
                 @click="clearArea"
@@ -362,8 +393,13 @@ onBeforeUnmount(() => {
         </div>
 
         <p class="px-3 pb-2.5 text-xs text-slate-400">
-            Click the map to place the area center, drag the marker to move it,
-            or use the slider to resize the area.
+            <template v-if="readonly">
+                Read-only view — employee report locations are shown as markers.
+            </template>
+            <template v-else>
+                Click the map to place the area center, drag the marker to move it,
+                or use the slider to resize the area.
+            </template>
         </p>
     </div>
 </template>

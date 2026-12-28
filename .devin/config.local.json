@@ -19,7 +19,13 @@
       "Exec(ls)",
       "Exec(tail)",
       "Exec(git status)",
-      "Exec(find)"
+      "Exec(find)",
+      "Exec(npm install)",
+      "Exec(git diff)",
+      "Exec(cat)",
+      "Exec(rm)",
+      "Exec(composer show)",
+      "Exec(xargs grep)"
     ]
   }
 }
